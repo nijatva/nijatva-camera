@@ -152,6 +152,63 @@ class SettingsSheet(
             settings = settings.copy(framingHints = checked)
             push()
         })
+
+        content.addView(valueRow(
+            title = "Subject guide",
+            subtitle = "Dashed rings where a subject should sit",
+            value = settings.guide.label,
+        ) {
+            settings = settings.copy(
+                guide = com.nijatva.camera.ui.CompositionGuide.next(settings.guide),
+            )
+            push()
+            rebuild()
+        })
+
+        content.addView(sectionLabel("Controls"))
+
+        content.addView(valueRow(
+            title = "Volume keys",
+            subtitle = "What the hardware keys do while the camera is open",
+            value = settings.volumeKey.label,
+        ) {
+            settings = settings.copy(
+                volumeKey = com.nijatva.camera.ui.VolumeKeyAction.next(settings.volumeKey),
+            )
+            push()
+            rebuild()
+        })
+
+        content.addView(valueRow(
+            title = "Night frames",
+            subtitle = "More frames average noise better and cost memory",
+            value = if (settings.burstFrames == com.nijatva.camera.camera.BurstFrames.AUTO) {
+                "Auto (${com.nijatva.camera.camera.BurstFrames.DEFAULT})"
+            } else {
+                "${settings.burstFrames}"
+            },
+        ) {
+            val order = listOf(
+                com.nijatva.camera.camera.BurstFrames.AUTO,
+                4, 8, 12,
+            )
+            val at = order.indexOf(settings.burstFrames).let { if (it < 0) 0 else it }
+            settings = settings.copy(burstFrames = order[(at + 1) % order.size])
+            push()
+            rebuild()
+        })
+
+        content.addView(valueRow(
+            title = "Open gallery with",
+            subtitle = "Which app the thumbnail opens",
+            value = settings.galleryTarget.label,
+        ) {
+            settings = settings.copy(
+                galleryTarget = com.nijatva.camera.ui.GalleryTarget.next(settings.galleryTarget),
+            )
+            push()
+            rebuild()
+        })
     }
 
     private fun buildPro() {

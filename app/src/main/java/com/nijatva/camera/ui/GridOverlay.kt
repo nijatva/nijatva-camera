@@ -33,6 +33,13 @@ class GridOverlay(context: Context) : View(context) {
             invalidate()
         }
 
+    /** Dashed subject-placement circles. Off by default. */
+    var guide: CompositionGuide = CompositionGuide.OFF
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     var levelVisible: Boolean = false
         set(value) {
             field = value
@@ -98,6 +105,8 @@ class GridOverlay(context: Context) : View(context) {
             GridType.GOLDEN -> drawDivisions(canvas, listOf(0.382f, 0.618f))
         }
 
+        if (guide != CompositionGuide.OFF) drawGuide(canvas)
+
         if (levelVisible) drawLevel(canvas)
         drawReticle(canvas)
     }
@@ -120,6 +129,26 @@ class GridOverlay(context: Context) : View(context) {
             val y = height * fraction
             canvas.drawLine(x, 0f, x, height.toFloat(), linePaint)
             canvas.drawLine(0f, y, width.toFloat(), y, linePaint)
+        }
+    }
+
+    /**
+     * Dashed rings where a subject should sit. Drawn from the same fractions the
+     * enum reports, so the picture and the unit test cannot disagree.
+     */
+    private fun drawGuide(canvas: Canvas) {
+        val dash = 6f * resources.displayMetrics.density
+        val guidePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(150, 255, 255, 255)
+            style = Paint.Style.STROKE
+            strokeWidth = 1.4f * resources.displayMetrics.density
+            pathEffect = android.graphics.DashPathEffect(floatArrayOf(dash, dash), 0f)
+        }
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val unit = minOf(w, h)
+        CompositionGuide.shapes(guide).forEach { (cx, cy, r) ->
+            canvas.drawCircle(cx * w, cy * h, r * unit, guidePaint)
         }
     }
 

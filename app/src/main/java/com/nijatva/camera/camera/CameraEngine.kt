@@ -75,6 +75,25 @@ class CameraEngine(
     private val processor: ExecutorService = Executors.newSingleThreadExecutor()
 
     private var device: CameraDevice? = null
+
+    /**
+     * The camera the user was on when the system took it away. Android hands the camera
+     * to whichever app asks for it and disconnects ours; without this the app stayed dead
+     * until it was restarted, which is the single most reported complaint about third-party
+     * cameras. See reopenIfNeeded().
+     */
+    @Volatile
+    var wasDisconnected = false
+        private set
+
+    /**
+     * True between asking the system for the camera and the device arriving. openCamera()
+     * is asynchronous, so `device == null` does not mean "not open" - it can mean "not
+     * open *yet*". Opening a second time while the first is in flight is what crashed the
+     * app on launch: the first session then ran on a device that had already been closed.
+     */
+    @Volatile
+    private var opening = false
     private var session: CameraCaptureSession? = null
     private var previewSurface: Surface? = null
 
@@ -153,6 +172,12 @@ class CameraEngine(
     var autoHdr: Boolean = true
 
     /** Soften the background of the finished photo. */
+    /** Frames a Night stack keeps. 0 means BurstFrames.DEFAULT. */
+    var burstFrames: Int = 0
+
+    /** What the stack will actually capture, clamped. */
+    val nightFrames: Int get() = BurstFrames.resolve(burstFrames)
+
     var portraitBlur: Boolean = false
 
     /** Share of the shorter side that stays sharp when the background is softened. */
@@ -225,6 +250,22 @@ class CameraEngine(
             return
         }
         open(id)
+    }
+
+    /**
+     * Reopens the camera that was last in use, if the system took it away.
+     *
+     * Returns true when it actually reopened, so a caller can tell the user why the
+     * preview came back. Safe to call on every resume: it does nothing when a device is
+     * already open, or when nothing was open yet.
+     */
+    fun reopenIfNeeded(): Boolean {
+        // Only when the system actually took the camera away. On first launch the device
+        // is also null, and reopening then is what caused the launch crash.
+        if (!wasDisconnected || opening || device != null || cameraId.isEmpty()) return false
+        wasDisconnected = false
+        open(cameraId)
+        return true
     }
 
     fun attachPreview(surface: Surface) {
@@ -363,10 +404,19 @@ class CameraEngine(
             callback.onNotice("Still working on the previous shot")
             return
         }
+        if (device == null) {
+            // Another app has the camera, or the session died. Try to take it back rather
+            // than doing nothing, which reads as a broken shutter.
+            if (reopenIfNeeded()) {
+                callback.onNotice("Camera reopened - press again")
+            } else {
+                callback.onFailure("Camera is not open")
+            }
+            return
+        }
         when (mode) {
             Mode.PHOTO -> if (wantsAutoHdr()) {
-                autoHdrShot = true
-                startComputational()
+                startComputational(autoHdr = true)
             } else {
                 captureJpeg()
             }
@@ -448,7 +498,12 @@ class CameraEngine(
         hasYuvStream = yuvReader != null,
     )
 
-    private fun startComputational() {
+    private fun startComputational(autoHdr: Boolean = false) {
+        // Cleared here, not only when a burst finishes: if this call bails out early -
+        // no manual controls, no YUV stream, a session that refuses the request - the
+        // flag used to stay set, and the next Night or HDR capture was then treated as
+        // an Auto HDR photo: HDR plan, "HDR" label.
+        autoHdrShot = autoHdr
         val c = caps ?: return
         if (!c.supportsManualControls) {
             callback.onFailure(
@@ -470,7 +525,7 @@ class CameraEngine(
 
         val effective = if (autoHdrShot) Mode.HDR else mode
         plan = if (effective == Mode.NIGHT) {
-            listOf(Step(exposureNs = nightExposureNs(c), iso = nightIso(c), skip = 3, keep = NIGHT_FRAMES))
+            listOf(Step(exposureNs = nightExposureNs(c), iso = nightIso(c), skip = 3, keep = nightFrames))
         } else if (effective == Mode.ASTRO) {
             // One long exposure setting for every frame. Skip one frame so the
             // new exposure has settled before it is kept.
@@ -494,7 +549,7 @@ class CameraEngine(
             s.setRepeatingRequest(request, metricsCallback, handler)
             callback.onNotice(
                 when (mode) {
-                    Mode.NIGHT -> "Capturing $NIGHT_FRAMES frames, hold still"
+                    Mode.NIGHT -> "Capturing $nightFrames frames, hold still"
                     Mode.ASTRO -> "Exposing $astroFrames long frames. Do not touch the tripod"
                     else -> "Bracketing ${planIndex + 1}/${plan.size}"
                 }
@@ -619,6 +674,8 @@ class CameraEngine(
 
     @SuppressLint("MissingPermission")
     private fun open(id: String) {
+        if (opening) return
+        opening = true
         closeSession()
         closeDevice()
         closeReaders()
@@ -630,6 +687,7 @@ class CameraEngine(
         try {
             manager.openCamera(id, deviceCallback, handler)
         } catch (t: Throwable) {
+            opening = false
             callback.onFailure("Could not open camera $id: ${t.message}")
         }
     }
@@ -637,18 +695,23 @@ class CameraEngine(
     private val deviceCallback = object : CameraDevice.StateCallback() {
         override fun onOpened(camera: CameraDevice) {
             device = camera
+            opening = false
+            wasDisconnected = false
             createSession()
         }
 
         override fun onDisconnected(camera: CameraDevice) {
             camera.close()
             device = null
+            opening = false
+            wasDisconnected = true
             callback.onFailure("Camera was disconnected")
         }
 
         override fun onError(camera: CameraDevice, error: Int) {
             camera.close()
             device = null
+            opening = false
             callback.onFailure("Camera error $error")
         }
     }
@@ -738,7 +801,7 @@ class CameraEngine(
                     return
                 }
                 val maxImages = when (mode) {
-                    Mode.NIGHT -> NIGHT_FRAMES + 4
+                    Mode.NIGHT -> nightFrames + 4
                     Mode.ASTRO -> astroFrames + 4
                     else -> 6
                 }
@@ -1254,7 +1317,9 @@ class CameraEngine(
 
     private companion object {
         const val TAG = "CameraEngine"
-        const val NIGHT_FRAMES = 8
+        // Kept as the default the settings fall back to; the live count comes from
+        // nightFrames so the user can ask for more or fewer.
+        const val NIGHT_FRAMES = BurstFrames.DEFAULT
 
         /** Astro: a few long exposures, aligned and stacked. Each one is 4 s at ISO 3200. */
         const val ASTRO_FRAMES = 6

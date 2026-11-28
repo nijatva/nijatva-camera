@@ -39,6 +39,11 @@ data class Settings(
     val ratio: Ratio = Ratio.FULL,
     val grid: GridType = GridType.NONE,
     val framingHints: Boolean = true,
+    val guide: com.nijatva.camera.ui.CompositionGuide = com.nijatva.camera.ui.CompositionGuide.OFF,
+    val volumeKey: com.nijatva.camera.ui.VolumeKeyAction = com.nijatva.camera.ui.VolumeKeyAction.SHUTTER,
+    val galleryTarget: com.nijatva.camera.ui.GalleryTarget = com.nijatva.camera.ui.GalleryTarget.AUTO,
+    /** 0 = auto. See BurstFrames.resolve for the range and the clamp. */
+    val burstFrames: Int = 0,
     val quickAccessControls: Boolean = false,
     val saveSelfieAsPreviewed: Boolean = true,
     val rawPlusJpeg: Boolean = false,
@@ -90,6 +95,22 @@ class SettingsStore(context: Context) {
             ratio = readEnum("ratio", defaults.ratio),
             grid = readEnum("grid", defaults.grid),
             framingHints = prefs.getBoolean("framingHints", defaults.framingHints),
+            guide = runCatching {
+                com.nijatva.camera.ui.CompositionGuide.valueOf(
+                    prefs.getString("guide", defaults.guide.name)!!,
+                )
+            }.getOrDefault(defaults.guide),
+            volumeKey = runCatching {
+                com.nijatva.camera.ui.VolumeKeyAction.valueOf(
+                    prefs.getString("volumeKey", defaults.volumeKey.name)!!,
+                )
+            }.getOrDefault(defaults.volumeKey),
+            galleryTarget = runCatching {
+                com.nijatva.camera.ui.GalleryTarget.valueOf(
+                    prefs.getString("galleryTarget", defaults.galleryTarget.name)!!,
+                )
+            }.getOrDefault(defaults.galleryTarget),
+            burstFrames = prefs.getInt("burstFrames", defaults.burstFrames),
             quickAccessControls = prefs.getBoolean("quickAccessControls", defaults.quickAccessControls),
             saveSelfieAsPreviewed = prefs.getBoolean("saveSelfieAsPreviewed", defaults.saveSelfieAsPreviewed),
             rawPlusJpeg = prefs.getBoolean("rawPlusJpeg", defaults.rawPlusJpeg),
@@ -130,6 +151,10 @@ class SettingsStore(context: Context) {
             .putString("ratio", settings.ratio.name)
             .putString("grid", settings.grid.name)
             .putBoolean("framingHints", settings.framingHints)
+            .putString("guide", settings.guide.name)
+            .putString("volumeKey", settings.volumeKey.name)
+            .putString("galleryTarget", settings.galleryTarget.name)
+            .putInt("burstFrames", settings.burstFrames)
             .putBoolean("quickAccessControls", settings.quickAccessControls)
             .putBoolean("saveSelfieAsPreviewed", settings.saveSelfieAsPreviewed)
             .putBoolean("rawPlusJpeg", settings.rawPlusJpeg)

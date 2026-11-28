@@ -59,6 +59,7 @@
 
 
     <!-- shared Nijatva strings -->
+    <string name="nj_camera_reopened">कैमरा फिर से खुल गया</string>
     <string name="nj_cancel">रद्द करें</string>
     <string name="nj_delete">हटाएँ</string>
     <string name="nj_save">सहेजें</string>

@@ -23,6 +23,11 @@ zoom (crop region, not digital upscale), torch toggle, front/back switch, and an
 Info dialog that
 dumps the camera's hardware level, RAW support, sensor size and output sizes.
 
+Portrait blur is included: a mask-driven background blur applied after the shot. The
+mask is radial today - the subject is assumed to be in the middle - and a real subject
+mask is the next step. It is not a vendor beauty filter: it blurs, it does not smooth
+skin.
+
 That Info dialog is the first thing to open on a new phone. If the level reads
 LEGACY or LIMITED, night and HDR will refuse to run, and that is the phone, not
 the app.
@@ -32,7 +37,7 @@ the app.
 - Video records H.264 MP4 with optional mono AAC audio from the microphone
   (`MediaRecorder`, camcorder source). Audio asks for `RECORD_AUDIO` the first time
   you record, and is off when the permission is denied.
-- No beauty, no AI scene detection, no portrait bokeh. Those are vendor
+- No beauty filters and no AI scene detection. Those are vendor
   algorithms shipped inside the OEM camera; nothing here can reproduce them.
 - No optical quality improvement. Noise, tone and colour improve through
   stacking and fusion; autofocus speed, lens softness and rolling shutter are
@@ -138,7 +143,8 @@ match the RAM you have.
 It compiles. `app-debug.apk` is 7.6 MB, package `com.nijatva.camera`, minSdk 29,
 targetSdk 35, signed with the debug key.
 
-It has not been run on a phone yet. The camera paths - session setup, capture,
+Its unit tests and its native host tests run without a phone, and the APK builds here.
+The camera paths - session setup, capture,
 fusion, stitching - are untested on hardware, so treat the first launch as a
 smoke test: open the Info dialog, read the hardware level, then try one mode at a
 time and watch for a black preview or a crash on shutter.

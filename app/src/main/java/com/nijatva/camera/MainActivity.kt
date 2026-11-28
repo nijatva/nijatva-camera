@@ -79,6 +79,8 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
     private lateinit var gridOverlay: GridOverlay
     private lateinit var statusStrip: StatusStrip
     private lateinit var statusText: TextView
+    private lateinit var countdown: TextView
+    private var timerTick: Runnable? = null
     private lateinit var modeStrip: com.nijatva.camera.ui.ModeStrip
     private lateinit var zoomPill: com.nijatva.camera.ui.ZoomPill
     private lateinit var modesGrid: com.nijatva.camera.ui.ModesGrid
@@ -162,12 +164,16 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
         settings = store.load()
         Palette.apply(settings.theme, settings.accent, isSystemDark())
 
+        // The engine first, then the screen: buildUi() reads engine.maxZoomRatio() to
+        // build the zoom pill, and `engine` is a lateinit. Building the UI before the
+        // engine existed threw UninitializedPropertyAccessException on every launch.
+        engine = CameraEngine(this, this)
+        engine.setDeviceRotation(currentRotationDegrees())
+
         buildUi()
 
         readCaptureIntent(intent)
 
-        engine = CameraEngine(this, this)
-        engine.setDeviceRotation(currentRotationDegrees())
         gyro = GyroTracker(this)
         selectMode(Mode.PHOTO)
         applySettings()
@@ -238,8 +244,21 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
 
     override fun onPause() {
         super.onPause()
+        // A countdown left running must not fire into a paused screen.
+        timerTick?.let { uiTicker.removeCallbacks(it) }
+        timerTick = null
+        if (::countdown.isInitialized) countdown.visibility = View.GONE
         // Leaving the app ends the take cleanly instead of losing the file.
         if (engine.recording) engine.stopVideo()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Coming back from another app that borrowed the camera: take it back instead of
+        // showing a dead preview until the app is restarted.
+        if (::statusText.isInitialized && engine.reopenIfNeeded()) {
+            statusText.text = getString(R.string.nj_camera_reopened)
+        }
     }
 
     override fun onAnalysis(
@@ -298,6 +317,10 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
                 }
             }
         }
+        root.addView(countdown, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER
+        ))
+
         root.addView(gridOverlay, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
@@ -361,6 +384,17 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ))
 
+        // The timer used to be a one-line "Timer 3" in the status strip, which nobody
+        // sees while framing. This is the same count, at a size you cannot miss.
+        countdown = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 72f)
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setShadowLayer(8f, 0f, 2f, Color.argb(160, 0, 0, 0))
+        }
+
         statusText = TextView(this).apply {
             setTextColor(Color.parseColor("#D6DBE1"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
@@ -379,7 +413,7 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
         }
         zoomPill.bind(
             com.nijatva.camera.ui.ZoomStops.stops(engine.maxZoomRatio()),
-            1f,
+            engine.currentSettings.zoom,
         )
 
         val quickRow = FrameLayout(this).apply { setPadding(0, 0, 0, dp(6)) }
@@ -562,7 +596,11 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
 
         val scaleDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
-                val next = (engine.currentSettings.zoom * detector.scaleFactor).coerceIn(1f, 8f)
+                // Clamped by the lens, not by a number in the source: asking a 3x
+                // camera for 8x leaves the pill claiming 8x while the picture is 3x.
+                val limit = engine.maxZoomRatio()
+                val next = (engine.currentSettings.zoom * detector.scaleFactor)
+                    .coerceIn(1f, limit.coerceAtLeast(1f))
                 engine.updateSettings { it.copy(zoom = next) }
                 // While the fingers are down, show the ratio itself: 2.4x, 3x.
                 zoomPill.showRatio(next)
@@ -706,20 +744,31 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
     }
 
     /** Opens the Nijatva Gallery on its own, not on a file. */
+    /**
+     * Opens whichever gallery the user chose. AUTO tries the suite's own gallery first,
+     * then Photos, then whatever the system offers - so a phone without Nijatva Gallery
+     * still does something sensible instead of showing an error.
+     */
     private fun openGalleryApp() {
-        val main = android.content.Intent(android.content.Intent.ACTION_MAIN)
-            .addCategory(android.content.Intent.CATEGORY_LAUNCHER)
-            .setPackage(NijatvaMediaIntents.GALLERY)
-        try {
-            startActivity(main)
-        } catch (_: android.content.ActivityNotFoundException) {
-            val any = android.content.Intent(android.content.Intent.ACTION_MAIN)
-                .addCategory(android.content.Intent.CATEGORY_APP_GALLERY)
+        val packages = com.nijatva.camera.ui.GalleryTarget.packages(settings.galleryTarget)
+            .ifEmpty { listOf(NijatvaMediaIntents.GALLERY) }
+        for (target in packages) {
+            val main = android.content.Intent(android.content.Intent.ACTION_MAIN)
+                .addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+                .setPackage(target)
             try {
-                startActivity(any)
+                startActivity(main)
+                return
             } catch (_: android.content.ActivityNotFoundException) {
-                Toast.makeText(this, "No gallery app found", Toast.LENGTH_SHORT).show()
+                // Try the next one.
             }
+        }
+        val any = android.content.Intent(android.content.Intent.ACTION_MAIN)
+            .addCategory(android.content.Intent.CATEGORY_APP_GALLERY)
+        try {
+            startActivity(any)
+        } catch (_: android.content.ActivityNotFoundException) {
+            Toast.makeText(this, "No gallery app found", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -879,44 +928,6 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
         modeStrip.setMoreHighlighted(true)
         modesGrid.setSelected(currentMode)
         modesGrid.open()
-    }
-
-    /** A tile dropped on the strip joins it, at the end. */
-    private fun addModeToStrip(mode: Mode) {
-        applyStripOrder(
-            com.nijatva.camera.camera.Modes.withMode(BuildConfig.LITE, settings.stripOrder, mode),
-            mode,
-            "added to the strip",
-        )
-    }
-
-    /** A chip dropped on another position moves there. */
-    private fun moveModeInStrip(mode: Mode, index: Int) {
-        applyStripOrder(
-            com.nijatva.camera.camera.Modes.withModeAt(BuildConfig.LITE, settings.stripOrder, mode, index),
-            mode,
-            "moved",
-        )
-    }
-
-    /** Stores an arrangement, then rebuilds the strip and the grid to match it. */
-    private fun applyStripOrder(next: List<String>, mode: Mode, verb: String) {
-        settings = settings.copy(stripOrder = next)
-        store.save(settings)
-        stripModes = com.nijatva.camera.camera.Modes.stripModes(BuildConfig.LITE, next)
-        modeStrip.bind(stripModes)
-        modeStrip.setSelected(currentMode)
-        modesGrid.bind(
-            modes = gridModes,
-            stripModes = stripModes,
-            columns = if (isTablet()) 4 else 3,
-        )
-        modesGrid.setSelected(currentMode)
-        Toast.makeText(
-            this,
-            getString(com.nijatva.camera.camera.Modes.labelRes(mode)) + " " + verb,
-            Toast.LENGTH_SHORT,
-        ).show()
     }
 
     /** A tile dropped on the strip joins it, at the end. */
@@ -1127,20 +1138,6 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
             )
             modesGrid.setSelected(currentMode)
         }
-        // The saved arrangement is applied here, so a restart or a settings import
-        // shows the strip the user arranged rather than the default one.
-        val arranged = com.nijatva.camera.camera.Modes.stripModes(BuildConfig.LITE, settings.stripOrder)
-        if (arranged != stripModes) {
-            stripModes = arranged
-            modeStrip.bind(stripModes)
-            modeStrip.setSelected(currentMode)
-            modesGrid.bind(
-                modes = gridModes,
-                stripModes = stripModes,
-                columns = if (isTablet()) 4 else 3,
-            )
-            modesGrid.setSelected(currentMode)
-        }
         engine.updateSettings {
             it.copy(
                 flashAlways = settings.flash == FlashMode.ON,
@@ -1162,6 +1159,7 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
         engine.watermark = settings.watermark
         engine.autoHdr = settings.autoHdr
         engine.matchPreview = settings.matchPreview
+        engine.burstFrames = settings.burstFrames
         engine.portraitBlur = settings.portraitBlur
         engine.portraitFocus = settings.portraitFocus
         engine.look = settings.look
@@ -1187,7 +1185,14 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
         gridOverlay.gridType = settings.grid
         gridOverlay.levelVisible = settings.framingHints
         gridOverlay.visibility =
-            if (settings.grid == GridType.NONE && !settings.framingHints) View.GONE else View.VISIBLE
+            if (settings.grid == GridType.NONE && !settings.framingHints &&
+                settings.guide == com.nijatva.camera.ui.CompositionGuide.OFF
+            ) {
+                View.GONE
+            } else {
+                View.VISIBLE
+            }
+        gridOverlay.guide = settings.guide
     }
 
     /** Countdown, with the torch held on if the timer light is enabled. */
@@ -1366,19 +1371,30 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
         statusText.text = "Timer $seconds"
 
         var remaining = seconds
+        val beep = timerBeep()
+        countdown.text = "$remaining"
+        countdown.visibility = View.VISIBLE
+        beep?.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 120)
+
         val tick = object : Runnable {
             override fun run() {
                 remaining--
                 if (remaining > 0) {
+                    countdown.text = "$remaining"
+                    beep?.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 120)
                     statusText.text = "Timer $remaining"
                     uiTicker.postDelayed(this, 1000)
                 } else {
+                    countdown.visibility = View.GONE
+                    beep?.release()
+                    timerTick = null
                     statusText.text = "Capturing"
                     engine.capture()
                     if (settings.timerLight) engine.updateSettings { it.copy(torchOn = false) }
                 }
             }
         }
+        timerTick = tick
         uiTicker.postDelayed(tick, 1000)
     }
 
@@ -1446,6 +1462,10 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
     // ---------------------------------------------------------------- engine callbacks
 
     override fun onReady(caps: DeviceCapabilities) = runOnUiThread {
+        // The camera can report ready while onCreate is still building the screen, and
+        // runOnUiThread runs inline when it is already on the main thread. Touching an
+        // uninitialised lateinit view here is a launch crash, so wait for the UI.
+        if (!::statusText.isInitialized) return@runOnUiThread
         this.caps = caps
         caps.preferredJpegSize(engine.aspect.ratio)?.let { preview.setAspectRatio(it.width, it.height) }
 
@@ -1585,21 +1605,42 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN &&
-            (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == KeyEvent.KEYCODE_VOLUME_UP)
+            (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) &&
+            com.nijatva.camera.ui.VolumeKeyAction.consumes(settings.volumeKey)
         ) {
             if (settings.vibrationOnShutter) {
                 window.decorView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             }
-            if (panoActive) {
-                engine.capturePanoramaFrame(gyro.yawDegrees)
-                lastPanoYaw = gyro.yawDegrees
-            } else {
-                captureWithTimer()
+            when (settings.volumeKey) {
+                com.nijatva.camera.ui.VolumeKeyAction.ZOOM -> {
+                    val zoomIn = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
+                    val next = com.nijatva.camera.ui.VolumeKeyAction.zoomAfter(
+                        engine.currentSettings.zoom, zoomIn, engine.maxZoomRatio(),
+                    )
+                    engine.updateSettings { it.copy(zoom = next) }
+                    zoomPill.showRatio(next)
+                    uiTicker.postDelayed({ zoomPill.endRatio() }, 900)
+                }
+                else -> if (panoActive) {
+                    engine.capturePanoramaFrame(gyro.yawDegrees)
+                    lastPanoYaw = gyro.yawDegrees
+                } else {
+                    captureWithTimer()
+                }
             }
             return true
         }
         return super.dispatchKeyEvent(event)
     }
+
+    /**
+     * A tone generator for the countdown, or null when the device will not give us one.
+     * ToneGenerator throws on some devices with no audio route, and a silent timer is
+     * better than a crash.
+     */
+    private fun timerBeep(): android.media.ToneGenerator? = runCatching {
+        android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 70)
+    }.getOrNull()
 
     /** If the last run died, show why before anything else. */
     private fun showPreviousCrash() {

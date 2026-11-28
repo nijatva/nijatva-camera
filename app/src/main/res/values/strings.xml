@@ -63,6 +63,7 @@
 
     <!-- shared Nijatva strings -->
     <string name="nj_cancel">Cancel</string>
+    <string name="nj_camera_reopened">Camera reopened</string>
     <string name="nj_delete">Delete</string>
     <string name="nj_save">Save</string>
     <string name="nj_done">Done</string>
