@@ -12,8 +12,8 @@ android {
         applicationId = "com.nijatva.camera"
         minSdk = 29
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.5.0"
+        versionCode = 10
+        versionName = "0.7.0"
     }
 
     buildTypes {

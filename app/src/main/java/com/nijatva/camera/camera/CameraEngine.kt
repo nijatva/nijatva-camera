@@ -168,6 +168,12 @@ class CameraEngine(
     /** The user's own brightness, contrast, saturation and sharpness nudges. */
     var tuning: com.nijatva.camera.grade.LookTuning = com.nijatva.camera.grade.LookTuning()
 
+    /** 0..1. See ChromaRestore: chroma lost to auto-exposure, put back by luma. */
+    var chromaRestore: Float = 0f
+
+    /** Ask the HAL for quality edge and noise processing on still captures. */
+    var highQualityIsp: Boolean = true
+
     /** Take a plain photo as a merged burst when the scene is losing highlights. */
     var autoHdr: Boolean = true
 
@@ -624,7 +630,7 @@ class CameraEngine(
                     com.nijatva.camera.grade.LensTuning.adjust(
                         tuning.applyTo(com.nijatva.camera.grade.ColorGrade.Look.of(look)),
                         lens,
-                    ),
+                    ).copy(chromaRestore = chromaRestore.coerceIn(0f, 1f)),
                 )
                 val finished = softenBackground(graded)
                 val uri = saver.saveJpeg(
@@ -1030,6 +1036,18 @@ class CameraEngine(
         val dev = device ?: error("Camera is not open")
         val builder = dev.createCaptureRequest(template)
         builder.set(CaptureRequest.JPEG_ORIENTATION, jpegRotation())
+        if (highQualityIsp && template != CameraDevice.TEMPLATE_PREVIEW) {
+            // FAST is the HAL default and it is tuned for a live preview, not for a file.
+            // Asking for quality here is what a still capture wants; RAW ignores both keys.
+            builder.set(
+                CaptureRequest.EDGE_MODE,
+                CameraMetadata.EDGE_MODE_HIGH_QUALITY,
+            )
+            builder.set(
+                CaptureRequest.NOISE_REDUCTION_MODE,
+                CameraMetadata.NOISE_REDUCTION_MODE_HIGH_QUALITY,
+            )
+        }
 
         previewSurface?.let { builder.addTarget(it) }
         if (recording) videoRecorder?.surface?.let { builder.addTarget(it) }

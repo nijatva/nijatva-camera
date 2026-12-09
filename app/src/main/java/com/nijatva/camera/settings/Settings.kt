@@ -44,6 +44,18 @@ data class Settings(
     val galleryTarget: com.nijatva.camera.ui.GalleryTarget = com.nijatva.camera.ui.GalleryTarget.AUTO,
     /** 0 = auto. See BurstFrames.resolve for the range and the clamp. */
     val burstFrames: Int = 0,
+    /** Play the shutter click on capture. */
+    val shutterSound: Boolean = true,
+    /** Play the timer and other interface sounds. */
+    val cameraSounds: Boolean = true,
+    /** 0..1. Puts back chroma that auto-exposure takes away in dark scenes. */
+    val chromaRestore: Float = 0f,
+    /**
+     * Ask the camera HAL for HIGH_QUALITY edge enhancement and noise reduction on stills.
+     * The default is FAST, which is what a preview wants and what a photo does not.
+     * Unverified on hardware: keep the switch so it can be turned off.
+     */
+    val highQualityIsp: Boolean = true,
     val quickAccessControls: Boolean = false,
     val saveSelfieAsPreviewed: Boolean = true,
     val rawPlusJpeg: Boolean = false,
@@ -111,6 +123,10 @@ class SettingsStore(context: Context) {
                 )
             }.getOrDefault(defaults.galleryTarget),
             burstFrames = prefs.getInt("burstFrames", defaults.burstFrames),
+            shutterSound = prefs.getBoolean("shutterSound", defaults.shutterSound),
+            cameraSounds = prefs.getBoolean("cameraSounds", defaults.cameraSounds),
+            chromaRestore = prefs.getFloat("chromaRestore", defaults.chromaRestore),
+            highQualityIsp = prefs.getBoolean("highQualityIsp", defaults.highQualityIsp),
             quickAccessControls = prefs.getBoolean("quickAccessControls", defaults.quickAccessControls),
             saveSelfieAsPreviewed = prefs.getBoolean("saveSelfieAsPreviewed", defaults.saveSelfieAsPreviewed),
             rawPlusJpeg = prefs.getBoolean("rawPlusJpeg", defaults.rawPlusJpeg),
@@ -155,6 +171,10 @@ class SettingsStore(context: Context) {
             .putString("volumeKey", settings.volumeKey.name)
             .putString("galleryTarget", settings.galleryTarget.name)
             .putInt("burstFrames", settings.burstFrames)
+            .putBoolean("shutterSound", settings.shutterSound)
+            .putBoolean("cameraSounds", settings.cameraSounds)
+            .putFloat("chromaRestore", settings.chromaRestore)
+            .putBoolean("highQualityIsp", settings.highQualityIsp)
             .putBoolean("quickAccessControls", settings.quickAccessControls)
             .putBoolean("saveSelfieAsPreviewed", settings.saveSelfieAsPreviewed)
             .putBoolean("rawPlusJpeg", settings.rawPlusJpeg)

@@ -198,6 +198,33 @@ class SettingsSheet(
             rebuild()
         })
 
+        content.addView(switchRow(
+            title = "Shutter sound",
+            subtitle = "A click when the shutter fires",
+            checked = settings.shutterSound,
+        ) { checked ->
+            settings = settings.copy(shutterSound = checked)
+            push()
+        })
+
+        content.addView(switchRow(
+            title = "High quality ISP",
+            subtitle = "Ask the camera for quality edge and noise processing on stills, not the preview default",
+            checked = settings.highQualityIsp,
+        ) { checked ->
+            settings = settings.copy(highQualityIsp = checked)
+            push()
+        })
+
+        content.addView(switchRow(
+            title = "Camera sounds",
+            subtitle = "Timer beeps and other interface sounds",
+            checked = settings.cameraSounds,
+        ) { checked ->
+            settings = settings.copy(cameraSounds = checked)
+            push()
+        })
+
         content.addView(valueRow(
             title = "Open gallery with",
             subtitle = "Which app the thumbnail opens",
@@ -366,6 +393,14 @@ class SettingsSheet(
             value = tuning.contrast,
         ) { v ->
             settings = settings.copy(tuning = settings.tuning.copy(contrast = v))
+            push()
+        })
+        content.addView(tuningRow(
+            title = "AE chroma restore",
+            subtitle = "Puts back colour that auto-exposure takes from dark scenes",
+            value = settings.chromaRestore,
+        ) { v ->
+            settings = settings.copy(chromaRestore = v.coerceIn(0f, 1f))
             push()
         })
         content.addView(tuningRow(
@@ -598,11 +633,24 @@ class SettingsSheet(
         column.addView(android.widget.SeekBar(context).apply {
             max = 200
             progress = ((value.coerceIn(-1f, 1f) + 1f) * 100f).roundToInt()
+            // Detents: a tick every 10% of travel, so a slider can be set by feel without
+            // looking away from the preview. Without them a slider this long is unusable
+            // one-handed, which is how a camera is actually held.
+            var lastDetent = progress / DETENT_STEP
             setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: android.widget.SeekBar, progress: Int, fromUser: Boolean) {
                     val v = (progress - 100) / 100f
                     readout.text = formatTuning(v)
-                    if (fromUser) onChange(v)
+                    if (fromUser) {
+                        val detent = progress / DETENT_STEP
+                        if (detent != lastDetent) {
+                            lastDetent = detent
+                            bar.performHapticFeedback(
+                                android.view.HapticFeedbackConstants.CLOCK_TICK,
+                            )
+                        }
+                        onChange(v)
+                    }
                 }
 
                 override fun onStartTrackingTouch(bar: android.widget.SeekBar) = Unit
@@ -611,6 +659,9 @@ class SettingsSheet(
         })
         return column
     }
+
+    /** Slider travel between haptic ticks: 20 of 200 steps, so eleven ticks end to end. */
+    private val DETENT_STEP = 20
 
     private fun formatTuning(value: Float): String {
         val percent = (value * 100f).roundToInt()

@@ -37,6 +37,11 @@ object ColorGrade {
         val brightness: Float = 0f,
         /** Strength of the midtone S-curve, -1..1. 0 is the normal curve. */
         val contrast: Float = 0f,
+        /**
+         * Puts back chroma lost when auto-exposure pushes a dark scene, 0..1.
+         * Weighted by luma - see ChromaRestore - so highlights are left alone.
+         */
+        val chromaRestore: Float = 0f,
     ) {
         companion object {
             fun of(preset: LookPreset): Look = Look(
@@ -113,7 +118,14 @@ object ColorGrade {
                 // Scale chroma around the new luma, but never past a ceiling: a
                 // marigold or a red sari is already close to the edge of the gamut,
                 // and multiplying it further is what turns a photo neon.
-                val s = look.saturation
+                val restore = if (look.chromaRestore > 0f) {
+                    ChromaRestore.gain(lc, look.chromaRestore)
+                } else {
+                    1f
+                }
+                // Fade chroma out near white: a saturated highlight that is already close
+                // to the clamp gains nothing but hue shift and neon edges.
+                val s = look.saturation * restore * HighlightGuard.weight(lc)
                 var dr = s * (r0 - y0)
                 var dg = s * (g0 - y0)
                 var db = s * (b0 - y0)

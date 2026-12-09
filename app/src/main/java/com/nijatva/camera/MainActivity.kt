@@ -80,6 +80,7 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
     private lateinit var statusStrip: StatusStrip
     private lateinit var statusText: TextView
     private lateinit var countdown: TextView
+    private var shutterClick: android.media.MediaActionSound? = null
     private var timerTick: Runnable? = null
     private lateinit var modeStrip: com.nijatva.camera.ui.ModeStrip
     private lateinit var zoomPill: com.nijatva.camera.ui.ZoomPill
@@ -307,6 +308,21 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER
         ))
 
+        // The timer used to be a one-line "Timer 3" in the status strip, which nobody
+        // sees while framing. This is the same count, at a size you cannot miss.
+        countdown = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 72f)
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            setShadowLayer(8f, 0f, 2f, Color.argb(160, 0, 0, 0))
+        }
+
+        root.addView(countdown, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER
+        ))
+
         gridOverlay = GridOverlay(this).apply {
             visibility = View.GONE
             // A short tick the moment the horizon comes straight, so the phone
@@ -317,10 +333,6 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
                 }
             }
         }
-        root.addView(countdown, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER
-        ))
-
         root.addView(gridOverlay, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
@@ -383,17 +395,6 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
         bottomBar.addView(statusStrip, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ))
-
-        // The timer used to be a one-line "Timer 3" in the status strip, which nobody
-        // sees while framing. This is the same count, at a size you cannot miss.
-        countdown = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 72f)
-            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
-            gravity = Gravity.CENTER
-            visibility = View.GONE
-            setShadowLayer(8f, 0f, 2f, Color.argb(160, 0, 0, 0))
-        }
 
         statusText = TextView(this).apply {
             setTextColor(Color.parseColor("#D6DBE1"))
@@ -802,6 +803,7 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
             } else if (currentMode == Mode.PANORAMA) {
                 finishPanorama()
             } else {
+                playShutterClick()
                 captureWithTimer()
             }
         }
@@ -1163,6 +1165,8 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
         engine.portraitBlur = settings.portraitBlur
         engine.portraitFocus = settings.portraitFocus
         engine.look = settings.look
+        engine.chromaRestore = settings.chromaRestore
+        engine.highQualityIsp = settings.highQualityIsp
         engine.tuning = settings.tuning
 
         val oisSupported = caps?.supportsOis ?: true
@@ -1371,7 +1375,7 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
         statusText.text = "Timer $seconds"
 
         var remaining = seconds
-        val beep = timerBeep()
+        val beep = if (settings.cameraSounds) timerBeep() else null
         countdown.text = "$remaining"
         countdown.visibility = View.VISIBLE
         beep?.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 120)
@@ -1631,6 +1635,19 @@ class MainActivity : AppCompatActivity(), CameraEngine.Callback {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    /**
+     * The shutter click. Built once, on first use, because a MediaActionSound holds an
+     * audio resource and there is no reason to load it on a phone whose owner has
+     * switched the sound off.
+     */
+    private fun playShutterClick() {
+        if (!settings.shutterSound) return
+        val sound = shutterClick ?: runCatching {
+            android.media.MediaActionSound().also { it.load(android.media.MediaActionSound.SHUTTER_CLICK) }
+        }.getOrNull()?.also { shutterClick = it } ?: return
+        runCatching { sound.play(android.media.MediaActionSound.SHUTTER_CLICK) }
     }
 
     /**
