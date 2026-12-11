@@ -19,6 +19,11 @@ jobs:
 
       - uses: android-actions/setup-android@v3
 
+      # setup-android leaves some package licences unaccepted on the current runner
+      # image, and sdkmanager then exits 1 while prompting. Accept them explicitly.
+      - name: Accept Android SDK licences
+        run: yes | sdkmanager --licenses > /dev/null || true
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
