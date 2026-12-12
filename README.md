@@ -164,11 +164,6 @@ Known gaps, in the order they will bite:
    capture itself. A calibrated per-ISO noise model would separate noise from
    motion more reliably - see `docs/GCAM_CONFIGS.md` for how to measure one.
 
-## Licence
-
-Apache 2.0 - see `LICENSE`. The exposure-fusion and stacking implementations are
-original work, not derived from any GPL source.
-
 ## Roadmap
 
 `docs/ROADMAP.md` maps the usual GCam feature list onto what this phone can
@@ -184,3 +179,6 @@ the License, or (at your option) any later version.
 It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even
 the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 [LICENSE](LICENSE) file for the full text.
+
+The exposure-fusion and stacking implementations are original work written for this app, not
+copied from another camera project.
