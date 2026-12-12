@@ -30,16 +30,39 @@ public final class SignatureTheme {
     /** Pure black for OLED panels. */
     public static final int BLACK = 3;
 
-    /** Nijatva green: the default accent. */
-    public static final int GREEN = 0xFF1E7A46;
-    public static final int SAFFRON = 0xFFD98431;
-    public static final int INDIGO = 0xFF3F45A8;
+    /**
+     * The four accents, from nijatva-design tokens 1.2.0. Each value is the one that was
+     * measured against the suite backgrounds; the light-theme twin is kept next to it so a
+     * screen that draws on a light surface can pick the readable one instead of guessing.
+     *
+     * <pre>
+     * accent      dark fill   on AMOLED   on dark   light twin   on light
+     * Terracotta  #C2664B       5.30       4.84      #A8492F      5.49
+     * Haldi       #E5A93C      10.07       9.20      #8A5A00      5.67
+     * Indigo      #6C86FF       6.49       5.93      #3B54C4      6.18
+     * Forest      #45B376       7.96       7.27      #1F7A4C      5.09
+     * </pre>
+     *
+     * The field names are the old ones on purpose: every app in the suite already calls
+     * GREEN, SAFFRON and INDIGO, and renaming them would be a second migration for no gain.
+     */
+    public static final int GREEN = 0xFFC2664B;   // Terracotta
+    public static final int SAFFRON = 0xFFE5A93C; // Haldi
+    public static final int INDIGO = 0xFF6C86FF;  // Indigo
+    public static final int FOREST = 0xFF45B376;  // Forest
+
+    /** The light-theme twins, for a surface that is not dark. */
+    public static final int GREEN_LIGHT = 0xFFA8492F;
+    public static final int SAFFRON_LIGHT = 0xFF8A5A00;
+    public static final int INDIGO_LIGHT = 0xFF3B54C4;
+    public static final int FOREST_LIGHT = 0xFF1F7A4C;
 
     public static final String[] THEME_NAMES = {"System", "Dark", "Light", "Black"};
     public static final int[] THEME_VALUES = {SYSTEM, DARK, LIGHT, BLACK};
 
-    public static final String[] ACCENT_NAMES = {"Green", "Saffron", "Indigo"};
-    public static final int[] ACCENT_VALUES = {GREEN, SAFFRON, INDIGO};
+    public static final String[] ACCENT_NAMES = {"Terracotta", "Haldi", "Indigo", "Forest"};
+    public static final int[] ACCENT_VALUES = {GREEN, SAFFRON, INDIGO, FOREST};
+    public static final int[] ACCENT_LIGHT_VALUES = {GREEN_LIGHT, SAFFRON_LIGHT, INDIGO_LIGHT, FOREST_LIGHT};
 
     private static final String PREFS = "nijatva_signature";
     private static final String KEY_THEME = "theme";
